@@ -12,9 +12,12 @@ dependencies = [
     "pyarrow",                       # feather files
     "tables",                        # pandas HDF5 (injection catalog)
     "h5py",
+    "astropy",                       # ecliptic -> ICRS for Erebor-style injection catalogs
     "matplotlib",
     "corner",
     "tqdm",
+    # waveform matching for point-estimate catalogs (copu_cat.waveform_matching)
+    "fastgb",
     # HDRs
     "KDEpy",
     "jax",
@@ -40,6 +43,8 @@ erebor = [
 
 [project.scripts]
 copu-cat-convert-injections = "copu_cat.cli.convert_injections:main"
+copu-cat-convert-erebor-injections-to-geemoo-format = "copu_cat.cli.convert_erebor_injections_to_geemoo_format:main"
+copu-cat-convert-sangria-injections = "copu_cat.cli.convert_sangria_injections:main"
 copu-cat-convert-posteriors = "copu_cat.cli.convert_posteriors:main"
 copu-cat-convert-erebor-posteriors = "copu_cat.cli.convert_erebor_posteriors:main"
 copu-cat-find-candidates = "copu_cat.cli.find_candidates:main"

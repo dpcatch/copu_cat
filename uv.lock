@@ -629,6 +629,7 @@ name = "copu-cat"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "astropy" },
     { name = "backgrounds" },
     { name = "coppuccino" },
     { name = "corner" },
@@ -661,6 +662,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "astropy" },
     { name = "backgrounds", git = "https://gitlab.in2p3.fr/qbaghi/backgrounds.git" },
     { name = "coppuccino" },
     { name = "corner" },
