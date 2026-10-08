@@ -1,23 +1,9 @@
 """
-Step 6 (optional): compute the SNR of injections and/or recovered sources, the same way the geemoo global fit
-does it (geemoo-global-fit/scripts/cut_gbcat_by_snr.py -> globalfit.gb.tools.compute_snr):
-
     SNR^2 = 4 df sum_f (|A|^2 + |E|^2) / <S_A>
 
-with the JaxGB waveform and <S_A> the A-channel noise PSD of the `Backgrounds` (GeeMoo) noise
-model, averaged over the frequency band of the source's waveform.
+with the JaxGB waveform and <S_A> the A-channel noise PSD.
 
 Uses the global-fit packages (globalfit, lisa_gf_noise, jaxgb, backgrounds).
-
-Noise parameters: posterior median of the 7 sampled parameters in <data-dir>/noise_samples_0.h5, plus the
-fixed instrument levels (FIXED_NOISE_PARS below). Alternatively, pass --noise-pars <noise_pars.h5>,
-a noise file written by the global fit (it names its model and has all 12 parameters).
-
-Erebor runs (--noise-model erebor): <S_A> is the A-channel PSD of the Erebor parametric noise model
-(lisa_gf_noise.erebor.NoiseModelErebor, needs the `erebor` extra of lisa-gf-noise), at the median
-(or max-likelihood) of the run's noise posterior. The XYZ spectral density matrix is converted to A
-with the same xyz2aet matrix as the waveforms. The observation window defaults to the one of the
-run's GB waveform model.
 
 Usage:
     # 1) check against the SNRs stored in the injection catalog (writes <data-dir>/injection_snr_check.csv)
@@ -26,8 +12,8 @@ Usage:
     copu-cat-snr posteriors --catalog gb_catalog.h5 --n-samples 20
     # 3) Erebor run
     copu-cat-snr posteriors --catalog gb_catalog.h5 --n-samples 20 --noise-model erebor \
-        --erebor-run mojito/data/erebor/CDL1run1_erebor_v4_2026-06-26T104116 \
-        --erebor-orbits ../gf-noise-models/tests/NOISE_731d_2.5s_L1_source0_0_20251206T220508924302Z.h5
+        --erebor-run \
+        --erebor-orbits 
 """
 import argparse
 import json
