@@ -14,6 +14,11 @@ assign_one_to_one   picks matched pairs so that every posterior and every inject
                                         posteriors from highest to lowest catalog SNR; give each
                                         one the highest-SNR injection still available among its
                                         matches; remove that injection from the pool.
+                      method='unique' : pair a posterior only if its credible region contains a
+                                        single injection; posteriors with several matched
+                                        injections (ambiguous) stay unassigned. If one injection
+                                        is the single match of several posteriors, it goes to the
+                                        highest-SNR one (as 'max_snr'; lowest 6D HDR without SNRs).
                     All other matched pairs are kept with assigned=False.
 injection_summary   one row per injection: status (assigned / matched, not assigned / not
                     matched) and how many posteriors it matches.
@@ -104,7 +109,8 @@ def assign_one_to_one(table: pd.DataFrame, method: str = 'min_hdr', cost: str = 
       n_injections_matched   - number of matched injections of this pair's posterior
       n_posteriors_matched   - number of matched posteriors of this pair's injection
 
-    method        : 'min_hdr' (lowest total `cost`) or 'max_snr' (paper's greedy algorithm).
+    method        : 'min_hdr' (lowest total `cost`), 'max_snr' (paper's greedy algorithm) or
+                    'unique' (only posteriors with a single matched injection).
     posterior_snr : for 'max_snr', catalog SNR of each posterior (Series indexed by posterior
                     Name). This sets the order in which posteriors pick their injection. The
                     injection SNR comes from the table's `SNR` column.
@@ -116,8 +122,13 @@ def assign_one_to_one(table: pd.DataFrame, method: str = 'min_hdr', cost: str = 
         if posterior_snr is None:
             raise ValueError("method='max_snr' needs posterior_snr (catalog SNR per posterior Name)")
         table['assigned'] = _assign_max_snr(table, posterior_snr)
+    elif method == 'unique':
+        n_matched = table[table['matched']].groupby('Name').size()
+        single = table.assign(matched=table['matched'] & (table['Name'].map(n_matched) == 1))
+        table['assigned'] = (_assign_max_snr(single, posterior_snr) if posterior_snr is not None
+                             else _assign_min_hdr(single, cost))
     else:
-        raise ValueError("method must be 'min_hdr' or 'max_snr'")
+        raise ValueError("method must be 'min_hdr', 'max_snr' or 'unique'")
 
     matched = table[table['matched']]
     table['n_injections_matched'] = table['Name'].map(matched.groupby('Name').size()).fillna(0).astype(int)

@@ -159,3 +159,28 @@ def plot_fraction_map(values: pd.DataFrame, flag: str, label: str,
     else:
         ax.set_xlabel(x)
     return fig, (frac, counts, xedges, yedges)
+
+
+def plot_fraction_vs_snr(summaries: dict, label: str, snr_bins=None, f_split: float = 5e-3,
+                         snr_threshold: float | None = 7.0, min_count: int = 5, ax=None):
+    """
+    Fraction of `assigned` vs SNR, below and above f_split (Hz), for each {name: summary} (output of
+    catalog_metrics.score_catalog; use injection summaries for completeness, posterior summaries for
+    purity). Bins with fewer than min_count sources are not drawn.
+    """
+    if snr_bins is None:
+        snr_bins = np.array([5, 6, 7, 8, 9, 10, 12, 15, 20, 30, 50, 100, 400])
+    if ax is None:
+        _, ax = plt.subplots(figsize=(6, 4))
+    for (name, s), ls in zip(summaries.items(), ['-', '--', ':', '-.']):
+        for band, sel, c in [(f'f < {f_split * 1e3:g} mHz', s['Frequency'] < f_split, 'C0'),
+                             (f'f >= {f_split * 1e3:g} mHz', s['Frequency'] >= f_split, 'C1')]:
+            g = s[sel].groupby(pd.cut(s.loc[sel, 'SNR'], snr_bins), observed=False)['assigned'].agg(['mean', 'size'])
+            ok = (g['size'] >= min_count).to_numpy()
+            ax.step(snr_bins[:-1][ok], g['mean'].to_numpy()[ok], where='post', ls=ls, color=c, label=f'{name}, {band}')
+    if snr_threshold is not None:
+        ax.axvline(snr_threshold, color='0.6', lw=1)
+    ax.set(xscale='log', xlabel='SNR', ylabel=label, ylim=(0, 1.05))
+    ax.grid(alpha=0.2)
+    ax.legend(frameon=False, fontsize=8)
+    return ax

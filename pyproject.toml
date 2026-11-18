@@ -23,8 +23,9 @@ dependencies = [
     "jax",
     "coppuccino",
     # global fit: waveforms and noise model for the SNR (lisa-gf-noise comes with lisa-global-fit)
-    "lisa-global-fit @ git+https://gitlab.in2p3.fr/lisa-apc/global-fit.git",
-    "backgrounds @ git+https://gitlab.in2p3.fr/qbaghi/backgrounds.git",
+    # git dependencies are pinned to commits, here and in override-dependencies (see there)
+    "lisa-global-fit @ git+https://gitlab.in2p3.fr/lisa-apc/global-fit.git@3f2dd2768a7cf99f7de950187f1e21c2ee5fdb66",
+    "backgrounds @ git+https://gitlab.in2p3.fr/qbaghi/backgrounds.git@bad335157a7160ebbfefb02591cd9f4e9875aafb",
     "typed-lisa-toolkit[jax]>=0.7.4",
     # lisaanalysistools points mojito-processor at TestPyPI (only <=0.4.2 there); lisa-global-fit
     # needs >=0.6.3 from PyPI. Declared here so the PyPI source below wins.
@@ -34,8 +35,15 @@ dependencies = [
 [project.optional-dependencies]
 # Erebor noise model (lisa_gf_noise.erebor), only needed for `copu-cat-snr --noise-model erebor`.
 # Compiles gpubackendtools and lisaanalysistools (see README). Install with `uv sync --extra erebor`.
+# The [erebor] extra of lisa-gf-noise, spelled out instead of requesting "lisa-gf-noise[erebor]":
+# that needs lisa-gf-noise as our own (git) dependency next to the git URL lisa-global-fit already
+# requires, and uv refuses to resolve as soon as the two git references differ in any way
+# ("conflicting URLs for package lisa-gf-noise"). lisa_gf_noise.erebor only needs these packages
+# importable (EREBOR_AVAILABLE). Keep in sync with gf-noise-models' pyproject if its extra changes.
 erebor = [
-    "lisa-gf-noise[erebor]",
+    "gpubackendtools @ git+https://github.com/Erebor-L2D/GPUBackendTools.git@v0.1.1.post1",
+    "lisaanalysistools",             # version and source set in override-dependencies below
+    "eryn",                          # idem
     # lisaanalysistools imports gbgpu when loading lisatools.globalfit.postprocessing (which the Erebor
     # noise model uses) but does not declare it. Only the import is needed; the PyPI wheel avoids a build.
     "gbgpu>=1.2.4",
@@ -47,10 +55,14 @@ copu-cat-convert-erebor-injections-to-geemoo-format = "copu_cat.cli.convert_ereb
 copu-cat-convert-sangria-injections = "copu_cat.cli.convert_sangria_injections:main"
 copu-cat-convert-posteriors = "copu_cat.cli.convert_posteriors:main"
 copu-cat-convert-erebor-posteriors = "copu_cat.cli.convert_erebor_posteriors:main"
+copu-cat-convert-erebor-training-posteriors = "copu_cat.cli.convert_erebor_training_posteriors:main"
 copu-cat-find-candidates = "copu_cat.cli.find_candidates:main"
 copu-cat-hdrs = "copu_cat.cli.hdrs:main"
 copu-cat-combine-hdrs = "copu_cat.cli.combine_hdrs:main"
 copu-cat-snr = "copu_cat.cli.snr:main"
+copu-cat-build-fiducial-catalog = "copu_cat.cli.build_fiducial_catalog:main"
+copu-cat-reuse-hdrs = "copu_cat.cli.reuse_hdrs:main"
+copu-cat-glass-noise-psd = "copu_cat.cli.glass_noise_psd:main"
 
 [dependency-groups]
 dev = ["ipykernel", "pytest"]
@@ -68,17 +80,32 @@ allow-direct-references = true      # git dependencies above
 [tool.uv]
 # coppuccino 1.0.0 declares jax<0.8, but the global-fit stack uses newer jax, and coppuccino
 # has been checked to work with jax 0.11. Lift its upper bound.
-# lisa-gf-noise[erebor] pins LISAanalysistools v1.2.8.post1, which cannot read the metadata of
+# The erebor extra of lisa-gf-noise (mirrored in ours) pins LISAanalysistools v1.2.8.post1, which cannot read the metadata of
 # Erebor v4 runs (galactic_grid_kwargs and average_transfer_functions arrived in post2); post3 is
 # the last release before the CDL1run1_erebor_v4 runs. The same extra wants Erebor's Eryn fork,
 # while lisa-global-fit asks for eryn from PyPI; use the fork for both.
 override-dependencies = [
     "jax>=0.8", "jaxlib>=0.8",
     "lisaanalysistools @ git+https://github.com/Erebor-L2D/LISAanalysistools@v1.2.8.post3",
-    "eryn @ git+https://github.com/Erebor-L2D/Eryn@cdl1-run0",
+    "eryn @ git+https://github.com/Erebor-L2D/Eryn@0c3143b8c9572030bd3295ba5e3c36086189e14c",   # branch cdl1-run0
     # replaces lisaanalysistools' own mojito-processor requirement, which pins it to TestPyPI
     # (only <=0.4.2 there); with the source below it comes from PyPI for everyone
     "mojito-processor>=0.6.3",
+    # Every git dependency of the global-fit stack, pinned to the commit installed when the geemoo
+    # and Erebor SNRs were computed (2026-10). Two reasons:
+    #  - uv refuses to resolve when two packages ask for the same git repository with references
+    #    that are not character-for-character identical ("conflicting URLs for package ...", e.g.
+    #    backgrounds.git vs backgrounds@master, or a branch vs the same branch as a rev). An override
+    #    replaces every requirement of that package, so there is exactly one URL.
+    #  - the branches they follow (geemoo, master, default branches) move upstream; pinned, nothing
+    #    changes until a commit here is moved on purpose (then `uv lock`).
+    "lisa-global-fit @ git+https://gitlab.in2p3.fr/lisa-apc/global-fit.git@3f2dd2768a7cf99f7de950187f1e21c2ee5fdb66",
+    "lisa-gf-noise @ git+https://gitlab.com/lisamission/gf-noise-models.git@efd51672fb4ef4e3f7a8585d12c2486cc4f21298",   # branch geemoo
+    "backgrounds @ git+https://gitlab.in2p3.fr/qbaghi/backgrounds.git@bad335157a7160ebbfefb02591cd9f4e9875aafb",   # branch master
+    "jaxmbhb @ git+https://gitlab.in2p3.fr/lisa-apc/mbhb_fastlike.git@d21929cc4f445fc1c2ee3fc7bb066af1da44e975",
+    "jaxtfwaves[sobhbwaveform] @ git+https://gitlab.in2p3.fr/servignat/jaxtfwaves.git@7ccb04790314170d536746c0212ab739a3f17355",
+    "premerger-detection @ git+https://gitlab.in2p3.fr/senwen.deng/premerger-detection.git@79aa12e9d51c45f48147a2b8d9af185b1c9cb6cb",   # branch geemoo
+    "apc-pygmo-plugins @ git+https://gitlab.in2p3.fr/lisa-apc/apc-pygmo-plugins.git@a69063785cc00874ba3bffb28ba6af097a2ce751",
 ]
 
 [tool.uv.sources]
@@ -86,8 +113,8 @@ override-dependencies = [
 typed-lisa-toolkit = { git = "https://gitlab.in2p3.fr/lisa-apc/typed-lisa-toolkit.git", tag = "0.7.4" }
 jexplore = { index = "jexplore" }
 geemoo-priors = { index = "geemoo-priors" }
-# same branch lisa-global-fit uses; declared here to enable its [erebor] extra
-lisa-gf-noise = { git = "https://gitlab.com/lisamission/gf-noise-models.git", branch = "geemoo" }
+# lisa-gf-noise is not declared here: it comes only from lisa-global-fit (commit pinned in
+# override-dependencies); see the erebor extra
 mojito-processor = { index = "pypi" }
 
 [[tool.uv.index]]

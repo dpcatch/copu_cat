@@ -14,6 +14,9 @@ Usage:
     copu-cat-snr posteriors --catalog gb_catalog.h5 --n-samples 20 --noise-model erebor \
         --erebor-run \
         --erebor-orbits 
+    # 4) a tabulated A-channel PSD (e.g. a fiducial GBconfusion estimate), same waveform and window
+    copu-cat-snr injections --catalog gb_catalog.h5 --noise-model psd-file \
+        --psd-file gbconfusion_mojito_light_nosmooth/psd.npz --out injection_snr_fiducial.csv
 """
 import argparse
 import json
@@ -105,6 +108,9 @@ EREBOR_NOISE_PARAMS = ['S_oms', 'S_tm', None, None, 'galactic_amplitude', 'galac
 def erebor_files(run):
     """global_metadata.json, noise posterior and GB summary file of an Erebor submission folder."""
     run = Path(run)
+    if not run.is_dir():
+        raise FileNotFoundError(f'Erebor run folder {run} does not exist (relative paths are taken from '
+                                f'the current directory, {Path.cwd()})')
     noise_post = sorted(run.glob('*_NOISE_posteriordir/*.h5'))
     gb = sorted(run.glob('*_GB.h5'))
     if len(noise_post) != 1 or len(gb) != 1:
@@ -157,6 +163,35 @@ def load_erebor_psd(run, orbits_file, statistic='median', n_grid=2000):
         if f.min() < grid[0] or f.max() > grid[-1]:
             raise ValueError(f'frequencies outside the Erebor noise grid [{grid[0]:.3g}, {grid[-1]:.3g}] Hz')
         return np.exp(np.interp(np.log(f), logf, logs))
+    return interp
+
+
+def load_psd_file(fp, f_key='global_fr', psd_key='psd_total', edge_margin=1e-4):
+    """
+    A-channel PSD f -> S_A(f) tabulated in an .npz file (arrays f_key, psd_key; for the
+    fit noise files of the notebooks: f_key='f', psd_key='psd' with shape (n_samples, n_freq), whose
+    per-frequency median is used). Log-log interpolation inside the tabulated range.
+    The default keys are those of a GBconfusion psd.npz (instrument + confusion on the 1/T_obs grid).
+
+    Up to edge_margin (Hz) outside the range, the PSD is held at its edge value: a source near the
+    edge of the grid (e.g. GBconfusion's grid ends at its highest-frequency source, 20.38 mHz) has
+    waveform bins a few microHz beyond it, where the PSD changes by << 1%. Farther out it raises.
+    """
+    z = np.load(fp)
+    f, psd = np.asarray(z[f_key], float), np.asarray(z[psd_key], float)
+    if psd.ndim == 2:
+        psd = np.median(psd, axis=0)
+    keep = (f > 0) & (psd > 0) & np.isfinite(psd)
+    f, psd = f[keep], psd[keep]
+    logf, logs = np.log(f), np.log(psd)
+    logger.info('PSD from %s (%s, %s): %d points in [%.3g, %.3g] Hz', fp, f_key, psd_key, len(f), f[0], f[-1])
+
+    def interp(x):
+        x = np.asarray(x)
+        if x.min() < f[0] - edge_margin or x.max() > f[-1] + edge_margin:
+            raise ValueError(f'frequencies [{x.min():.6g}, {x.max():.6g}] Hz more than {edge_margin:g} Hz outside '
+                             f'the PSD grid of {fp} [{f[0]:.6g}, {f[-1]:.6g}] Hz')
+        return np.exp(np.interp(np.log(x), logf, logs))     # np.interp holds the edge values outside
     return interp
 
 
@@ -227,9 +262,17 @@ def main(argv=None):
     ap.add_argument('--noise-samples', default=None, help='default: <data-dir>/noise_samples_0.h5')
     ap.add_argument('--noise-pars', default=None, help='global-fit noise_pars.h5 (overrides --noise-samples)')
     ap.add_argument('--noise-statistic', choices=['median', 'maxll'], default='median')
-    ap.add_argument('--noise-model', choices=['geemoo', 'erebor'], default='geemoo',
+    ap.add_argument('--noise-model', choices=['geemoo', 'erebor', 'psd-file'], default='geemoo',
                     help='geemoo: Backgrounds model from --noise-samples/--noise-pars; '
-                         'erebor: Erebor parametric model of --erebor-run')
+                         'erebor: Erebor parametric model of --erebor-run; '
+                         'psd-file: tabulated A-channel PSD of --psd-file (e.g. a fiducial GBconfusion estimate)')
+    ap.add_argument('--psd-file', default=None,
+                    help='.npz with the tabulated A-channel PSD for --noise-model psd-file')
+    ap.add_argument('--psd-edge-margin', type=float, default=1e-4,
+                    help='--psd-file: hold the PSD at its edge value up to this far (Hz) outside its grid (default 1e-4)')
+    ap.add_argument('--psd-keys', default='global_fr,psd_total',
+                    help="frequency and PSD array names in --psd-file (default: GBconfusion psd.npz); "
+                         "'f,psd' for the noise_psd_A_samples.npz files (median over samples)")
     ap.add_argument('--erebor-run', default=None,
                     help='Erebor submission folder (global_metadata.json, *_NOISE_posteriordir/, *_GB.h5)')
     ap.add_argument('--erebor-orbits', default=None,
@@ -265,6 +308,8 @@ def main(argv=None):
             ap.error('--exact is only available for the geemoo noise model')
         t0, duration = erebor_time_window(args.erebor_run)
     else:
+        if args.noise_model == 'psd-file' and args.psd_file is None:
+            ap.error('--noise-model psd-file needs --psd-file')
         t0, duration = RUN_T0, RUN_DURATION
     args.t0 = t0 if args.t0 is None else args.t0
     args.duration = duration if args.duration is None else args.duration
@@ -275,6 +320,9 @@ def main(argv=None):
     if args.noise_model == 'erebor':
         noise = None
         psd_a = load_erebor_psd(args.erebor_run, args.erebor_orbits, args.noise_statistic)
+    elif args.noise_model == 'psd-file':
+        noise = None
+        psd_a = load_psd_file(args.psd_file, *args.psd_keys.split(','), edge_margin=args.psd_edge_margin)
     else:
         noise = load_noise(args.noise_samples, args.noise_pars, args.noise_statistic, orbits=orbits,
                            tdi_generation=args.tdi_generation, duration=[args.t0, args.t0 + args.duration])
@@ -308,8 +356,10 @@ def main(argv=None):
         if args.n_samples:
             med = full[full['draw'] >= 0].groupby('Name')['SNR'].median().rename('SNR_median')
             out = out.join(med, on='Name')
-            full.to_csv(data_dir / 'posterior_snr_draws.csv', index=False)
-        out_fp = args.out or data_dir / 'posterior_snr.csv'
+        out_fp = Path(args.out or data_dir / 'posterior_snr.csv')
+        if args.n_samples:
+            # per-draw SNRs next to the output (posterior_snr.csv -> posterior_snr_draws.csv)
+            full.to_csv(out_fp.with_name(out_fp.stem + '_draws.csv'), index=False)
     out.to_csv(out_fp, index=False)
     print(f'Wrote {len(out)} rows to {out_fp}')
 

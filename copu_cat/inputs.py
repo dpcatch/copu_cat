@@ -16,10 +16,20 @@ _MARK, _APPENDS, _MEMOIZE, _FRAME, _TUPLE = ord("("), ord("e"), 0x94, 0x95, ord(
 _RUN_MAX = 4096  # max consecutive BINFLOAT opcodes decoded per numpy call
 
 
+def _read_header(fh, version):
+    """(shape, fortran_order, dtype) of an open .npy file, with numpy's public header readers
+    (the private np.lib.format._read_array_header is not exposed in recent numpy)."""
+    if version == (1, 0):
+        return np.lib.format.read_array_header_1_0(fh)
+    if version in ((2, 0), (3, 0)):   # 3.0 only differs from 2.0 in the header's text encoding
+        return np.lib.format.read_array_header_2_0(fh)
+    raise ValueError(f"Unsupported .npy format version {version}")
+
+
 def load_samples(path: str) -> np.ndarray:
     with open(path, "rb") as fh:
         version = np.lib.format.read_magic(fh)
-        shape, fortran_order, dtype = np.lib.format._read_array_header(fh, version)
+        shape, fortran_order, dtype = _read_header(fh, version)
         header_end = fh.tell()
     if dtype != np.dtype(object):
         return np.load(path)
